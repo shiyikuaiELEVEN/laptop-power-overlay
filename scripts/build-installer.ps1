@@ -17,5 +17,10 @@ if ($LASTEXITCODE -ne 0) {
     throw "安装包编译失败，退出码：$LASTEXITCODE"
 }
 
-$installer = Join-Path $projectRoot 'dist\LaptopPowerOverlay-Setup-1.0.0.exe'
-Get-Item -LiteralPath $installer | Select-Object FullName, Length, LastWriteTime
+$installer = Get-ChildItem (Join-Path $projectRoot 'dist') -Filter 'LaptopPowerOverlay-Setup-*.exe' |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+if ($installer -eq $null) {
+    throw '安装包编译完成，但未找到输出文件。'
+}
+$installer | Select-Object FullName, Length, LastWriteTime

@@ -1,5 +1,5 @@
 #define MyAppName "整机功率浮窗"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Laptop Power Overlay"
 #define MyAppExeName "LaptopPowerOverlay.exe"
 
@@ -28,7 +28,7 @@ RestartApplications=no
 AppMutex=Local\LaptopPowerOverlay.Instance
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.1.0.0
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoDescription={#MyAppName}安装程序

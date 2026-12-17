@@ -674,7 +674,10 @@ namespace LaptopPowerOverlay
                 powerContext = snapshot.IsOnBattery ? "使用电池" : "已接通电源";
             }
 
-            sourceText.Text = snapshot.SourceText + " · " + powerContext;
+            sourceText.Text = snapshot.IsOnBattery && snapshot.EstimatedBatteryRuntime.HasValue
+                ? "预计还可使用 " + FormatRemainingTime(snapshot.EstimatedBatteryRuntime.Value)
+                    + " · " + powerContext
+                : snapshot.SourceText + " · " + powerContext;
 
             cpuValue.Text = FormatWatts(snapshot.CpuWatts);
             cpuValue.ToolTip = snapshot.CpuName;
@@ -691,10 +694,14 @@ namespace LaptopPowerOverlay
 
             if (snapshot.BatteryDischargeWatts.HasValue)
             {
-                batteryValue.Text = string.Format(
+                string discharge = string.Format(
                     CultureInfo.CurrentCulture,
-                    "{0:0.0} W · 放电中",
+                    "{0:0.0} W",
                     snapshot.BatteryDischargeWatts.Value);
+                batteryValue.Text = snapshot.EstimatedBatteryRuntime.HasValue
+                    ? discharge + " · 约 "
+                        + FormatRemainingTime(snapshot.EstimatedBatteryRuntime.Value)
+                    : discharge + " · 放电中";
             }
             else if (snapshot.HasBattery)
             {
@@ -719,7 +726,10 @@ namespace LaptopPowerOverlay
                 string total = snapshot.TotalWatts.HasValue
                     ? snapshot.TotalWatts.Value.ToString("0.0", CultureInfo.CurrentCulture) + " W"
                     : "-- W";
-                string trayText = "整机功率 " + total + " · " + snapshot.StatusText;
+                string trayText = snapshot.IsOnBattery && snapshot.EstimatedBatteryRuntime.HasValue
+                    ? "整机功率 " + total + " · 预计 "
+                        + FormatRemainingTime(snapshot.EstimatedBatteryRuntime.Value)
+                    : "整机功率 " + total + " · " + snapshot.StatusText;
                 trayIcon.Text = trayText.Length <= 63 ? trayText : trayText.Substring(0, 63);
             }
         }
@@ -759,6 +769,30 @@ namespace LaptopPowerOverlay
             return watts.HasValue
                 ? watts.Value.ToString("0.0", CultureInfo.CurrentCulture) + " W"
                 : "未读取到";
+        }
+
+        private static string FormatRemainingTime(TimeSpan remaining)
+        {
+            int totalMinutes = (int)Math.Round(remaining.TotalMinutes);
+            if (totalMinutes < 1)
+            {
+                return "不足 1 分钟";
+            }
+
+            if (totalMinutes < 60)
+            {
+                return totalMinutes.ToString(CultureInfo.CurrentCulture) + " 分钟";
+            }
+
+            int hours = totalMinutes / 60;
+            int minutes = totalMinutes % 60;
+            return minutes == 0
+                ? hours.ToString(CultureInfo.CurrentCulture) + " 小时"
+                : string.Format(
+                    CultureInfo.CurrentCulture,
+                    "{0} 小时 {1} 分",
+                    hours,
+                    minutes);
         }
 
         private void SetExpanded(bool expanded)

@@ -161,6 +161,15 @@ namespace LaptopPowerOverlay
                 batteryPercent = Math.Round(powerStatus.BatteryLifePercent * 100d);
             }
 
+            TimeSpan? estimatedBatteryRuntime = null;
+            int remainingSeconds = powerStatus.BatteryLifeRemaining;
+            if (isOnBattery
+                && remainingSeconds > 0
+                && remainingSeconds <= TimeSpan.FromDays(7).TotalSeconds)
+            {
+                estimatedBatteryRuntime = TimeSpan.FromSeconds(remainingSeconds);
+            }
+
             double? batteryFromSensors = FindBatteryDischargePower();
             double? batteryFromCounter = ReadCounter(batteryPowerCounter, "电池功率计");
             double? batteryDischargeWatts = isOnBattery
@@ -177,6 +186,7 @@ namespace LaptopPowerOverlay
                 GpuWatts = gpuWatts,
                 GpuIsDiscrete = gpuReading != null && gpuReading.IsDiscrete,
                 BatteryDischargeWatts = batteryDischargeWatts,
+                EstimatedBatteryRuntime = estimatedBatteryRuntime,
                 CpuName = FindHardwareName(HardwareType.Cpu, "处理器") ?? "处理器",
                 GpuName = gpuReading != null
                     ? gpuReading.Name
@@ -192,7 +202,9 @@ namespace LaptopPowerOverlay
                 snapshot.TotalWatts = batteryDischargeWatts;
                 snapshot.StatusText = "电池实时";
                 snapshot.SourceText = "Windows 电池放电功率";
-                snapshot.Note = "离电时由电池实时输出功率反映整机耗电。";
+                snapshot.Note = estimatedBatteryRuntime.HasValue
+                    ? "离电时由电池实时输出功率反映整机耗电；剩余时间来自 Windows 估计，会随负载变化。"
+                    : "离电时由电池实时输出功率反映整机耗电；当前系统未提供剩余时间估计。";
                 return snapshot;
             }
 
