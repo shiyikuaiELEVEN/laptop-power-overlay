@@ -1,0 +1,14 @@
+Laptop Power Overlay includes LibreHardwareMonitorLib 0.9.6 and its runtime
+dependencies obtained from NuGet.
+
+LibreHardwareMonitorLib
+Project: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+License: Mozilla Public License 2.0 (MPL-2.0)
+License text: https://www.mozilla.org/MPL/2.0/
+
+Other NuGet dependencies retain their respective licenses. Package metadata
+and license information are available from https://www.nuget.org/.
+
+Microsoft .NET Framework, Windows Presentation Foundation and Windows Forms
+are operating-system framework components and are not bundled as copies by
+this project.

@@ -1,0 +1,8 @@
+.tools/
+build/
+artifacts/
+dist/
+LaptopPowerOverlay-*.zip
+obj/
+*.user
+*.suo
