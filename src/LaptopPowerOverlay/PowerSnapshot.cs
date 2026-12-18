@@ -1,4 +1,5 @@
 using System;
+using LaptopPowerOverlay.Contracts;
 
 namespace LaptopPowerOverlay
 {
@@ -50,5 +51,7 @@ namespace LaptopPowerOverlay
         public string GpuName { get; set; }
 
         public string? Note { get; set; }
+
+        public HardwareSensorSnapshot? HardwareSensors { get; set; }
     }
 }

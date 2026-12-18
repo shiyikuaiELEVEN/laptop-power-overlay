@@ -36,8 +36,8 @@ $rounded.CloseFigure()
 $gradient = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
     [System.Drawing.PointF]::new(4, 4),
     [System.Drawing.PointF]::new(60, 60),
-    [System.Drawing.Color]::FromArgb(25, 211, 197),
-    [System.Drawing.Color]::FromArgb(47, 123, 255))
+    [System.Drawing.Color]::FromArgb(244, 244, 244),
+    [System.Drawing.Color]::FromArgb(164, 164, 164))
 $graphics.FillPath($gradient, $rounded)
 
 $bolt = @(
@@ -48,7 +48,7 @@ $bolt = @(
     [System.Drawing.PointF]::new(47, 27),
     [System.Drawing.PointF]::new(35, 27)
 )
-$white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
+$white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(14, 14, 14))
 $graphics.FillPolygon($white, $bolt)
 
 $iconHandle = $bitmap.GetHicon()

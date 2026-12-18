@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LaptopPowerOverlay.Contracts;
 using LibreHardwareMonitor.Hardware;
 using Forms = System.Windows.Forms;
 
@@ -140,12 +141,36 @@ namespace LaptopPowerOverlay
         {
             UpdateHardware();
 
+            HardwareSensorSnapshot? hardwareSensors;
+            SensorSnapshotFile.TryRead(
+                TimeSpan.FromSeconds(5),
+                out hardwareSensors);
+
             double? cpuFromSensors = FindCpuPackagePower();
             double? cpuFromCounter = ReadCounter(cpuEnergyCounter, "CPU 封装功率");
-            double? cpuWatts = FirstPositive(cpuFromCounter, cpuFromSensors);
+            double? cpuFromService = hardwareSensors != null
+                ? hardwareSensors.CpuPowerWatts
+                : null;
+            double? cpuWatts = FirstPositive(cpuFromCounter, cpuFromSensors, cpuFromService);
 
             HardwarePowerReading? gpuReading = FindGpuPower();
             double? gpuWatts = gpuReading != null ? gpuReading.Watts : null;
+            bool gpuIsDiscrete = gpuReading != null && gpuReading.IsDiscrete;
+            if ((!gpuWatts.HasValue || gpuWatts.Value <= 0.05)
+                && hardwareSensors != null
+                && hardwareSensors.Gpus.Count > 0)
+            {
+                GpuSensorReading? serviceGpu = hardwareSensors.Gpus
+                    .Where(gpu => gpu.PowerWatts.HasValue && gpu.PowerWatts.Value > 0.05)
+                    .OrderByDescending(gpu => gpu.IsDiscrete)
+                    .ThenByDescending(gpu => gpu.PowerWatts)
+                    .FirstOrDefault();
+                if (serviceGpu != null)
+                {
+                    gpuWatts = serviceGpu.PowerWatts;
+                    gpuIsDiscrete = serviceGpu.IsDiscrete;
+                }
+            }
 
             Forms.PowerStatus powerStatus = Forms.SystemInformation.PowerStatus;
             bool hasBattery = powerStatus.BatteryChargeStatus != Forms.BatteryChargeStatus.NoSystemBattery
@@ -184,9 +209,10 @@ namespace LaptopPowerOverlay
                 BatteryPercent = batteryPercent,
                 CpuWatts = cpuWatts,
                 GpuWatts = gpuWatts,
-                GpuIsDiscrete = gpuReading != null && gpuReading.IsDiscrete,
+                GpuIsDiscrete = gpuIsDiscrete,
                 BatteryDischargeWatts = batteryDischargeWatts,
                 EstimatedBatteryRuntime = estimatedBatteryRuntime,
+                HardwareSensors = hardwareSensors,
                 CpuName = FindHardwareName(HardwareType.Cpu, "处理器") ?? "处理器",
                 GpuName = gpuReading != null
                     ? gpuReading.Name
@@ -214,7 +240,7 @@ namespace LaptopPowerOverlay
                 includedParts.Add(cpuWatts.Value);
             }
 
-            if (gpuWatts.HasValue && gpuReading != null && gpuReading.IsDiscrete)
+            if (gpuWatts.HasValue && gpuIsDiscrete)
             {
                 includedParts.Add(gpuWatts.Value);
             }

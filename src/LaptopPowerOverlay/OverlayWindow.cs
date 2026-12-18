@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using LaptopPowerOverlay.Contracts;
 using Drawing = System.Drawing;
 using Drawing2D = System.Drawing.Drawing2D;
 using Forms = System.Windows.Forms;
@@ -30,13 +32,16 @@ namespace LaptopPowerOverlay
         private TextBlock statusText = null!;
         private TextBlock sourceText = null!;
         private TextBlock hotKeyText = null!;
-        private TextBlock cpuLabel = null!;
         private TextBlock cpuValue = null!;
-        private TextBlock gpuLabel = null!;
-        private TextBlock gpuValue = null!;
+        private TextBlock cpuTemperatureValue = null!;
+        private TextBlock cpuLoadValue = null!;
+        private TextBlock activeGpuValue = null!;
+        private TextBlock serviceStatusText = null!;
         private TextBlock batteryLabel = null!;
         private TextBlock batteryValue = null!;
         private TextBlock noteText = null!;
+        private StackPanel gpuListPanel = null!;
+        private StackPanel fanListPanel = null!;
         private Border statusBadge = null!;
         private Border expandedPanel = null!;
         private Ellipse statusDot = null!;
@@ -69,7 +74,7 @@ namespace LaptopPowerOverlay
             isTopmost = settings.Topmost;
 
             Title = "整机功率浮窗";
-            Width = 332;
+            Width = 384;
             SizeToContent = SizeToContent.Height;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -107,8 +112,8 @@ namespace LaptopPowerOverlay
                 Margin = new Thickness(10),
                 Padding = new Thickness(18, 15, 15, 16),
                 CornerRadius = new CornerRadius(18),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(242, 17, 20, 29)),
-                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 255, 255, 255)),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(218, 7, 7, 7)),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(58, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
                 Effect = new DropShadowEffect
                 {
@@ -146,8 +151,8 @@ namespace LaptopPowerOverlay
                 CornerRadius = new CornerRadius(9),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Background = new LinearGradientBrush(
-                    System.Windows.Media.Color.FromRgb(25, 211, 197),
-                    System.Windows.Media.Color.FromRgb(47, 123, 255),
+                    System.Windows.Media.Color.FromRgb(58, 58, 58),
+                    System.Windows.Media.Color.FromRgb(18, 18, 18),
                     42),
                 Child = new Path
                 {
@@ -164,7 +169,7 @@ namespace LaptopPowerOverlay
             header.Children.Add(iconTile);
 
             TextBlock title = Text(
-                "整机功率",
+                "电脑状态",
                 13.5,
                 FontWeights.SemiBold,
                 ColorFromHex("#F7F9FD"));
@@ -177,7 +182,9 @@ namespace LaptopPowerOverlay
             {
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(8, 4, 8, 4),
-                Background = new SolidColorBrush(ColorFromHex("#263A4354")),
+                Background = new SolidColorBrush(ColorFromHex("#16FFFFFF")),
+                BorderBrush = new SolidColorBrush(ColorFromHex("#26FFFFFF")),
+                BorderThickness = new Thickness(1),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = BuildStatusContent()
             };
@@ -198,7 +205,7 @@ namespace LaptopPowerOverlay
                 Child = new Path
                 {
                     Data = Geometry.Parse("M 2,4 L 7,9 L 12,4"),
-                    Stroke = new SolidColorBrush(ColorFromHex("#AAB3C3")),
+                    Stroke = new SolidColorBrush(ColorFromHex("#C8C8C8")),
                     StrokeThickness = 1.8,
                     StrokeStartLineCap = PenLineCap.Round,
                     StrokeEndLineCap = PenLineCap.Round,
@@ -233,7 +240,7 @@ namespace LaptopPowerOverlay
             {
                 Width = 6,
                 Height = 6,
-                Fill = new SolidColorBrush(ColorFromHex("#8A94A6")),
+                Fill = new SolidColorBrush(ColorFromHex("#8C8C8C")),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 5, 0)
             };
@@ -243,7 +250,7 @@ namespace LaptopPowerOverlay
                 "正在读取",
                 10.5,
                 FontWeights.Medium,
-                ColorFromHex("#C6CEDB"));
+                ColorFromHex("#DADADA"));
             content.Children.Add(statusText);
             return content;
         }
@@ -270,7 +277,7 @@ namespace LaptopPowerOverlay
                 "W",
                 14,
                 FontWeights.SemiBold,
-                ColorFromHex("#9AA8BC"));
+                ColorFromHex("#A8A8A8"));
             unitText.VerticalAlignment = VerticalAlignment.Bottom;
             unitText.Margin = new Thickness(5, 0, 0, 7);
             Grid.SetColumn(unitText, 1);
@@ -280,8 +287,8 @@ namespace LaptopPowerOverlay
             {
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(8, 5, 8, 5),
-                Background = new SolidColorBrush(ColorFromHex("#18FFFFFF")),
-                BorderBrush = new SolidColorBrush(ColorFromHex("#1FFFFFFF")),
+                Background = new SolidColorBrush(ColorFromHex("#14FFFFFF")),
+                BorderBrush = new SolidColorBrush(ColorFromHex("#26FFFFFF")),
                 BorderThickness = new Thickness(1),
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(0, 0, 0, 6),
@@ -289,7 +296,7 @@ namespace LaptopPowerOverlay
                     hotKeyDisplay,
                     9.5,
                     FontWeights.SemiBold,
-                    ColorFromHex("#B7C4D7"))
+                    ColorFromHex("#D4D4D4"))
             };
             Grid.SetColumn(hotKeyBadge, 3);
             reading.Children.Add(hotKeyBadge);
@@ -302,7 +309,7 @@ namespace LaptopPowerOverlay
                 "等待第一组传感器数据",
                 10.5,
                 FontWeights.Normal,
-                ColorFromHex("#98A3B5"));
+                ColorFromHex("#9A9A9A"));
             sourceText.Margin = new Thickness(0, 2, 0, 0);
             sourceText.TextTrimming = TextTrimming.CharacterEllipsis;
             return sourceText;
@@ -314,26 +321,69 @@ namespace LaptopPowerOverlay
             {
                 Margin = new Thickness(0, 14, 0, 0),
                 Padding = new Thickness(0, 13, 0, 0),
-                BorderBrush = new SolidColorBrush(ColorFromHex("#20FFFFFF")),
+                BorderBrush = new SolidColorBrush(ColorFromHex("#26FFFFFF")),
                 BorderThickness = new Thickness(0, 1, 0, 0)
             };
 
             StackPanel details = new StackPanel();
             expandedPanel.Child = details;
-            details.Children.Add(BuildDetailRow("CPU 封装", out cpuLabel, out cpuValue));
-            details.Children.Add(BuildDetailRow("显卡", out gpuLabel, out gpuValue));
+
+            details.Children.Add(BuildSectionTitle("处理器"));
+            details.Children.Add(BuildDetailRow("CPU 温度", out _, out cpuTemperatureValue));
+            details.Children.Add(BuildDetailRow("CPU 占用", out _, out cpuLoadValue));
+            details.Children.Add(BuildDetailRow("CPU 封装", out _, out cpuValue));
+
+            details.Children.Add(BuildSectionDivider());
+            details.Children.Add(BuildSectionTitle("显卡"));
+            details.Children.Add(BuildDetailRow("当前工作显卡", out _, out activeGpuValue));
+            gpuListPanel = new StackPanel();
+            details.Children.Add(gpuListPanel);
+
+            details.Children.Add(BuildSectionDivider());
+            details.Children.Add(BuildSectionTitle("散热与电池"));
+            fanListPanel = new StackPanel();
+            details.Children.Add(fanListPanel);
             details.Children.Add(BuildDetailRow("电池", out batteryLabel, out batteryValue));
+
+            serviceStatusText = Text(
+                "完整传感器服务 · 正在连接",
+                9.5,
+                FontWeights.Normal,
+                ColorFromHex("#7E7E7E"));
+            serviceStatusText.Margin = new Thickness(0, 9, 0, 0);
+            details.Children.Add(serviceStatusText);
 
             noteText = Text(
                 "离电时读取电池输出功率；插电时汇总可读取的核心部件。",
                 10,
                 FontWeights.Normal,
-                ColorFromHex("#98A3B5"));
+                ColorFromHex("#929292"));
             noteText.TextWrapping = TextWrapping.Wrap;
             noteText.LineHeight = 16;
-            noteText.Margin = new Thickness(1, 11, 1, 0);
+            noteText.Margin = new Thickness(1, 8, 1, 0);
             details.Children.Add(noteText);
             return expandedPanel;
+        }
+
+        private static TextBlock BuildSectionTitle(string title)
+        {
+            TextBlock block = Text(
+                title,
+                9.5,
+                FontWeights.SemiBold,
+                ColorFromHex("#777777"));
+            block.Margin = new Thickness(0, 0, 0, 3);
+            return block;
+        }
+
+        private static Border BuildSectionDivider()
+        {
+            return new Border
+            {
+                Height = 1,
+                Margin = new Thickness(0, 10, 0, 9),
+                Background = new SolidColorBrush(ColorFromHex("#1FFFFFFF"))
+            };
         }
 
         private Grid BuildDetailRow(
@@ -345,16 +395,48 @@ namespace LaptopPowerOverlay
             {
                 Margin = new Thickness(0, 4, 0, 4)
             };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            labelBlock = Text(label, 10.5, FontWeights.Normal, ColorFromHex("#8F9BAD"));
+            labelBlock = Text(label, 10.5, FontWeights.Normal, ColorFromHex("#8F8F8F"));
             Grid.SetColumn(labelBlock, 0);
             row.Children.Add(labelBlock);
 
-            valueBlock = Text("--", 10.5, FontWeights.Medium, ColorFromHex("#E5EAF2"));
+            valueBlock = Text("--", 10.5, FontWeights.Medium, ColorFromHex("#F0F0F0"));
             valueBlock.HorizontalAlignment = HorizontalAlignment.Right;
             valueBlock.TextAlignment = TextAlignment.Right;
+            valueBlock.TextWrapping = TextWrapping.Wrap;
+            Grid.SetColumn(valueBlock, 1);
+            row.Children.Add(valueBlock);
+            return row;
+        }
+
+        private static Grid BuildDynamicDetailRow(string label, string value)
+        {
+            Grid row = new Grid
+            {
+                Margin = new Thickness(0, 4, 0, 4)
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            TextBlock labelBlock = Text(
+                label,
+                10.5,
+                FontWeights.Normal,
+                ColorFromHex("#8F8F8F"));
+            labelBlock.TextTrimming = TextTrimming.CharacterEllipsis;
+            Grid.SetColumn(labelBlock, 0);
+            row.Children.Add(labelBlock);
+
+            TextBlock valueBlock = Text(
+                value,
+                10.5,
+                FontWeights.Medium,
+                ColorFromHex("#F0F0F0"));
+            valueBlock.HorizontalAlignment = HorizontalAlignment.Right;
+            valueBlock.TextAlignment = TextAlignment.Right;
+            valueBlock.TextWrapping = TextWrapping.Wrap;
             Grid.SetColumn(valueBlock, 1);
             row.Children.Add(valueBlock);
             return row;
@@ -388,9 +470,9 @@ namespace LaptopPowerOverlay
         {
             ContextMenu menu = new ContextMenu
             {
-                Background = new SolidColorBrush(ColorFromHex("#1B202B")),
-                Foreground = new SolidColorBrush(ColorFromHex("#F0F3F8")),
-                BorderBrush = new SolidColorBrush(ColorFromHex("#3A4250")),
+                Background = new SolidColorBrush(ColorFromHex("#181818")),
+                Foreground = new SolidColorBrush(ColorFromHex("#F2F2F2")),
+                BorderBrush = new SolidColorBrush(ColorFromHex("#3C3C3C")),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(4)
             };
@@ -602,7 +684,7 @@ namespace LaptopPowerOverlay
                 graphics.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias;
                 graphics.Clear(Drawing.Color.Transparent);
                 using (Drawing.SolidBrush background = new Drawing.SolidBrush(
-                    Drawing.Color.FromArgb(31, 39, 54)))
+                    Drawing.Color.FromArgb(12, 12, 12)))
                 {
                     graphics.FillEllipse(background, 1, 1, 30, 30);
                 }
@@ -617,7 +699,7 @@ namespace LaptopPowerOverlay
                     new Drawing.PointF(17, 13)
                 };
                 using (Drawing.SolidBrush accent = new Drawing.SolidBrush(
-                    Drawing.Color.FromArgb(51, 217, 199)))
+                    Drawing.Color.White))
                 {
                     graphics.FillPolygon(accent, bolt);
                 }
@@ -679,18 +761,7 @@ namespace LaptopPowerOverlay
                     + " · " + powerContext
                 : snapshot.SourceText + " · " + powerContext;
 
-            cpuValue.Text = FormatWatts(snapshot.CpuWatts);
-            cpuValue.ToolTip = snapshot.CpuName;
-
-            gpuLabel.Text = snapshot.GpuIsDiscrete
-                ? "显卡（独显）"
-                : snapshot.GpuWatts.HasValue ? "显卡（核显）" : "显卡";
-            gpuValue.Text = FormatWatts(snapshot.GpuWatts);
-            gpuValue.ToolTip = snapshot.GpuName;
-            if (!snapshot.GpuIsDiscrete && snapshot.GpuWatts.HasValue)
-            {
-                gpuValue.Text += " · 不重复计入";
-            }
+            ApplyHardwareSensors(snapshot);
 
             if (snapshot.BatteryDischargeWatts.HasValue)
             {
@@ -734,32 +805,159 @@ namespace LaptopPowerOverlay
             }
         }
 
+        private void ApplyHardwareSensors(PowerSnapshot snapshot)
+        {
+            HardwareSensorSnapshot? hardware = snapshot.HardwareSensors;
+            cpuValue.Text = FormatWatts(snapshot.CpuWatts);
+            cpuValue.ToolTip = snapshot.CpuName;
+            gpuListPanel.Children.Clear();
+            fanListPanel.Children.Clear();
+
+            if (hardware == null)
+            {
+                cpuTemperatureValue.Text = "传感器未连接";
+                cpuLoadValue.Text = "传感器未连接";
+                activeGpuValue.Text = "传感器未连接";
+                serviceStatusText.Text = "完整传感器 · 后台服务未连接";
+
+                string fallbackGpuLabel = snapshot.GpuIsDiscrete ? "独立显卡" : "核显";
+                string fallbackGpuValue = snapshot.GpuWatts.HasValue
+                    ? FormatWatts(snapshot.GpuWatts) + " · 温度需服务"
+                    : "温度需服务";
+                gpuListPanel.Children.Add(BuildDynamicDetailRow(
+                    fallbackGpuLabel,
+                    fallbackGpuValue));
+                fanListPanel.Children.Add(BuildDynamicDetailRow(
+                    "风扇",
+                    "传感器未连接"));
+                return;
+            }
+
+            cpuTemperatureValue.Text = FormatTemperature(hardware.CpuTemperatureC);
+            cpuLoadValue.Text = FormatPercentage(hardware.CpuLoadPercent);
+            serviceStatusText.Text = "完整传感器 · 后台服务已连接";
+
+            GpuSensorReading? activeGpu = FindActiveGpu(hardware);
+            if (activeGpu != null)
+            {
+                string activeKind = activeGpu.IsDiscrete ? "独立显卡" : "核显";
+                activeGpuValue.Text = hardware.ActiveGpuSummary == "核显 + 独显"
+                    ? "核显 + 独立显卡"
+                    : activeKind + " · " + activeGpu.Name;
+                activeGpuValue.ToolTip = activeGpu.Name;
+            }
+            else
+            {
+                activeGpuValue.Text = hardware.ActiveGpuSummary;
+            }
+
+            if (hardware.Gpus.Count == 0)
+            {
+                gpuListPanel.Children.Add(BuildDynamicDetailRow(
+                    "显卡",
+                    "未检测到"));
+            }
+            else
+            {
+                foreach (GpuSensorReading gpu in hardware.Gpus)
+                {
+                    string label = gpu.IsDiscrete ? "独立显卡" : "核显";
+                    string detail = FormatGpuDetail(gpu);
+                    Grid row = BuildDynamicDetailRow(label, detail);
+                    row.ToolTip = gpu.Name;
+                    gpuListPanel.Children.Add(row);
+                }
+            }
+
+            if (hardware.Fans.Count == 0)
+            {
+                fanListPanel.Children.Add(BuildDynamicDetailRow(
+                    "风扇",
+                    "此机型未提供"));
+            }
+            else
+            {
+                foreach (FanSensorReading fan in hardware.Fans.Take(4))
+                {
+                    fanListPanel.Children.Add(BuildDynamicDetailRow(
+                        fan.Name,
+                        fan.Rpm.ToString("0", CultureInfo.CurrentCulture) + " RPM"));
+                }
+            }
+        }
+
+        private static GpuSensorReading? FindActiveGpu(HardwareSensorSnapshot hardware)
+        {
+            if (hardware.ActiveGpuSummary == "核显 + 独显")
+            {
+                return null;
+            }
+
+            bool preferDiscrete = hardware.ActiveGpuSummary == "独立显卡";
+            return hardware.Gpus
+                .Where(gpu => gpu.IsDiscrete == preferDiscrete)
+                .OrderByDescending(gpu => gpu.LoadPercent ?? 0)
+                .FirstOrDefault()
+                ?? hardware.Gpus
+                    .OrderByDescending(gpu => gpu.LoadPercent ?? 0)
+                    .FirstOrDefault();
+        }
+
+        private static string FormatGpuDetail(GpuSensorReading gpu)
+        {
+            System.Collections.Generic.List<string> values =
+                new System.Collections.Generic.List<string>();
+            if (gpu.LoadPercent.HasValue)
+            {
+                values.Add(gpu.LoadPercent.Value.ToString("0", CultureInfo.CurrentCulture) + "%");
+            }
+
+            if (gpu.TemperatureC.HasValue)
+            {
+                values.Add(
+                    gpu.TemperatureC.Value.ToString("0.0", CultureInfo.CurrentCulture) + "°C");
+            }
+
+            if (gpu.PowerWatts.HasValue)
+            {
+                values.Add(
+                    gpu.PowerWatts.Value.ToString("0.0", CultureInfo.CurrentCulture) + " W");
+            }
+
+            return values.Count > 0 ? string.Join(" · ", values) : "未读取到";
+        }
+
         private void SetStatusAppearance(PrimaryPowerKind kind)
         {
             Color background;
             Color foreground;
             Color dot;
+            Color border;
 
             if (kind == PrimaryPowerKind.BatteryRealtime)
             {
-                background = ColorFromHex("#2432D19E");
-                foreground = ColorFromHex("#A9F3DD");
-                dot = ColorFromHex("#4CE0AF");
+                background = ColorFromHex("#F0F0F0");
+                foreground = ColorFromHex("#101010");
+                dot = ColorFromHex("#101010");
+                border = ColorFromHex("#F0F0F0");
             }
             else if (kind == PrimaryPowerKind.ComponentEstimate)
             {
-                background = ColorFromHex("#2AF5B84B");
-                foreground = ColorFromHex("#FFD68A");
-                dot = ColorFromHex("#F7BB52");
+                background = ColorFromHex("#16FFFFFF");
+                foreground = ColorFromHex("#F2F2F2");
+                dot = ColorFromHex("#DADADA");
+                border = ColorFromHex("#38FFFFFF");
             }
             else
             {
-                background = ColorFromHex("#263A4354");
-                foreground = ColorFromHex("#C6CEDB");
-                dot = ColorFromHex("#8A94A6");
+                background = ColorFromHex("#0FFFFFFF");
+                foreground = ColorFromHex("#A8A8A8");
+                dot = ColorFromHex("#7A7A7A");
+                border = ColorFromHex("#22FFFFFF");
             }
 
             statusBadge.Background = new SolidColorBrush(background);
+            statusBadge.BorderBrush = new SolidColorBrush(border);
             statusText.Foreground = new SolidColorBrush(foreground);
             statusDot.Fill = new SolidColorBrush(dot);
         }
@@ -768,6 +966,20 @@ namespace LaptopPowerOverlay
         {
             return watts.HasValue
                 ? watts.Value.ToString("0.0", CultureInfo.CurrentCulture) + " W"
+                : "未读取到";
+        }
+
+        private static string FormatTemperature(double? celsius)
+        {
+            return celsius.HasValue
+                ? celsius.Value.ToString("0.0", CultureInfo.CurrentCulture) + " °C"
+                : "未读取到";
+        }
+
+        private static string FormatPercentage(double? percentage)
+        {
+            return percentage.HasValue
+                ? percentage.Value.ToString("0", CultureInfo.CurrentCulture) + "%"
                 : "未读取到";
         }
 

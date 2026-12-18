@@ -27,9 +27,16 @@ New-Item -ItemType Directory -Force -Path $buildDirectory | Out-Null
 
 $frameworkRoot = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.1'
 $sensorLibrary = Join-Path $packageRoot 'LibreHardwareMonitorLib.0.9.6\runtimes\win-x64\lib\net472\LibreHardwareMonitorLib.dll'
+$managementLibrary = Join-Path $packageRoot 'System.Management.10.0.2\lib\netstandard2.0\System.Management.dll'
 $sourceRoot = Join-Path $projectRoot 'src\LaptopPowerOverlay'
+$sharedSourceRoot = Join-Path $projectRoot 'src\Shared'
+$serviceSourceRoot = Join-Path $projectRoot 'src\SensorService'
 $iconPath = Join-Path $projectRoot 'assets\app.ico'
 & (Join-Path $projectRoot 'scripts\generate-icon.ps1') -OutputPath $iconPath
+$sharedSources = @(
+    'HardwareSensorSnapshot.cs',
+    'SensorSnapshotFile.cs'
+) | ForEach-Object { Join-Path $sharedSourceRoot $_ }
 $sources = @(
     'AssemblyInfo.cs',
     'Program.cs',
@@ -39,6 +46,7 @@ $sources = @(
     'PowerMonitor.cs',
     'OverlayWindow.cs'
 ) | ForEach-Object { Join-Path $sourceRoot $_ }
+$sources += $sharedSources
 
 $compilerArguments = @(
     '/nologo',
@@ -51,6 +59,7 @@ $compilerArguments = @(
     ('/r:' + (Join-Path $frameworkRoot 'mscorlib.dll')),
     ('/r:' + (Join-Path $frameworkRoot 'System.dll')),
     ('/r:' + (Join-Path $frameworkRoot 'System.Core.dll')),
+    ('/r:' + (Join-Path $frameworkRoot 'System.Runtime.Serialization.dll')),
     ('/r:' + (Join-Path $frameworkRoot 'System.Xaml.dll')),
     ('/r:' + (Join-Path $frameworkRoot 'System.Drawing.dll')),
     ('/r:' + (Join-Path $frameworkRoot 'System.Windows.Forms.dll')),
@@ -62,7 +71,39 @@ $compilerArguments = @(
 
 & $compiler @compilerArguments
 if ($LASTEXITCODE -ne 0) {
-    throw "编译失败，退出码：$LASTEXITCODE"
+    throw "主程序编译失败，退出码：$LASTEXITCODE"
+}
+
+$serviceSources = @(
+    'AssemblyInfo.cs',
+    'Program.cs',
+    'SensorSampler.cs',
+    'SensorWindowsService.cs',
+    'ServiceLog.cs'
+) | ForEach-Object { Join-Path $serviceSourceRoot $_ }
+$serviceSources += $sharedSources
+
+$serviceCompilerArguments = @(
+    '/nologo',
+    '/langversion:latest',
+    '/nullable:enable',
+    '/nostdlib+',
+    '/target:winexe',
+    ('/win32icon:' + $iconPath),
+    ('/out:' + (Join-Path $buildDirectory 'LaptopPowerOverlay.SensorService.exe')),
+    ('/r:' + (Join-Path $frameworkRoot 'mscorlib.dll')),
+    ('/r:' + (Join-Path $frameworkRoot 'System.dll')),
+    ('/r:' + (Join-Path $frameworkRoot 'System.Core.dll')),
+    ('/r:' + (Join-Path $frameworkRoot 'System.Runtime.Serialization.dll')),
+    ('/r:' + (Join-Path $frameworkRoot 'System.ServiceProcess.dll')),
+    ('/r:' + (Join-Path $frameworkRoot 'Facades\netstandard.dll')),
+    ('/r:' + $managementLibrary),
+    ('/r:' + $sensorLibrary)
+) + $serviceSources
+
+& $compiler @serviceCompilerArguments
+if ($LASTEXITCODE -ne 0) {
+    throw "传感器服务编译失败，退出码：$LASTEXITCODE"
 }
 
 $runtimeFiles = @(
@@ -86,4 +127,6 @@ foreach ($runtimeFile in $runtimeFiles) {
     Copy-Item -LiteralPath (Join-Path $packageRoot $runtimeFile) -Destination $buildDirectory -Force
 }
 
-Write-Host "构建完成：$(Join-Path $buildDirectory 'LaptopPowerOverlay.exe')"
+Write-Host "构建完成：$buildDirectory"
+Write-Host "  - LaptopPowerOverlay.exe"
+Write-Host "  - LaptopPowerOverlay.SensorService.exe"

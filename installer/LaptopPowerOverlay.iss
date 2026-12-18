@@ -1,5 +1,5 @@
 #define MyAppName "整机功率浮窗"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "2.0.0"
 #define MyAppPublisher "Laptop Power Overlay"
 #define MyAppExeName "LaptopPowerOverlay.exe"
 
@@ -9,10 +9,10 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={localappdata}\Programs\LaptopPowerOverlay
+DefaultDirName={autopf}\LaptopPowerOverlay
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -28,7 +28,7 @@ RestartApplications=no
 AppMutex=Local\LaptopPowerOverlay.Instance
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
-VersionInfoVersion=1.1.0.0
+VersionInfoVersion=2.0.0.0
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoDescription={#MyAppName}安装程序
@@ -41,12 +41,28 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "�
 Name: "startup"; Description: "登录 Windows 后自动启动"; GroupDescription: "附加选项："; Flags: unchecked
 
 [Files]
-Source: "..\dist\LaptopPowerOverlay\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\LaptopPowerOverlay\*"; DestDir: "{app}"; Excludes: "*.lnk"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: startup
+Name: "{commonstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: startup
 
 [Run]
+Filename: "{app}\LaptopPowerOverlay.SensorService.exe"; Parameters: "--install"; StatusMsg: "正在安装只读传感器服务..."; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\LaptopPowerOverlay.SensorService.exe"; Parameters: "--uninstall"; RunOnceId: "UninstallSensorService"; Flags: runhidden waituntilterminated
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+  ServiceExecutable: String;
+begin
+  Result := '';
+  ServiceExecutable := ExpandConstant('{app}\LaptopPowerOverlay.SensorService.exe');
+  if FileExists(ServiceExecutable) then
+    Exec(ServiceExecutable, '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
