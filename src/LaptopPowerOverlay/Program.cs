@@ -35,17 +35,15 @@ namespace LaptopPowerOverlay
 
             SettingsStore settingsStore = new SettingsStore();
             OverlaySettings settings = settingsStore.Load();
-            if (Array.IndexOf(args, "--expanded") >= 0)
-            {
-                settings.IsExpanded = true;
-            }
+            bool openCustomizeOnLoad = Array.IndexOf(args, "--customize") >= 0;
 
             PowerMonitor monitor = new PowerMonitor();
             OverlayWindow window = new OverlayWindow(
                 settings,
                 settingsStore,
                 monitor,
-                NativeMethods.RegisterWindowMessage(ShowMessageName));
+                NativeMethods.RegisterWindowMessage(ShowMessageName),
+                openCustomizeOnLoad);
 
             System.Windows.Application application = new System.Windows.Application
             {

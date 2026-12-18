@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 namespace LaptopPowerOverlay
 {
@@ -13,6 +15,8 @@ namespace LaptopPowerOverlay
         public bool IsExpanded { get; set; }
 
         public bool Topmost { get; set; } = true;
+
+        public List<string>? MetricIds { get; set; }
     }
 
     internal sealed class SettingsStore
@@ -66,6 +70,14 @@ namespace LaptopPowerOverlay
                     {
                         settings.Topmost = flag;
                     }
+                    else if (key == "metrics")
+                    {
+                        settings.MetricIds = value
+                            .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(item => item.Trim())
+                            .Where(item => item.Length > 0)
+                            .ToList();
+                    }
                 }
             }
             catch (Exception exception)
@@ -91,7 +103,10 @@ namespace LaptopPowerOverlay
                     "left=" + FormatDouble(settings.Left),
                     "top=" + FormatDouble(settings.Top),
                     "expanded=" + settings.IsExpanded.ToString().ToLowerInvariant(),
-                    "topmost=" + settings.Topmost.ToString().ToLowerInvariant()
+                    "topmost=" + settings.Topmost.ToString().ToLowerInvariant(),
+                    "metrics=" + string.Join(
+                        ",",
+                        settings.MetricIds ?? new List<string>())
                 };
                 File.WriteAllLines(settingsPath, lines);
             }

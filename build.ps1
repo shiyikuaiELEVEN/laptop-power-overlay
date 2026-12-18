@@ -44,7 +44,9 @@ $sources = @(
     'SettingsStore.cs',
     'NativeMethods.cs',
     'PowerMonitor.cs',
-    'OverlayWindow.cs'
+    'OverlayWindow.cs',
+    'MetricCatalog.cs',
+    'CustomizeWindow.cs'
 ) | ForEach-Object { Join-Path $sourceRoot $_ }
 $sources += $sharedSources
 

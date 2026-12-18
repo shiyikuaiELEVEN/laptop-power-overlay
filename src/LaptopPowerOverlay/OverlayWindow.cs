@@ -1,15 +1,12 @@
 using System;
-using System.Globalization;
-using System.Linq;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
-using System.Windows.Shapes;
 using System.Windows.Threading;
-using LaptopPowerOverlay.Contracts;
 using Drawing = System.Drawing;
 using Drawing2D = System.Drawing.Drawing2D;
 using Forms = System.Windows.Forms;
@@ -18,6 +15,10 @@ namespace LaptopPowerOverlay
 {
     internal sealed class OverlayWindow : Window
     {
+        private const double TileWidth = 128;
+        private const double HorizontalChrome = 48;
+        private const int MaximumColumns = 5;
+
         private static readonly FontFamily DisplayFont = new FontFamily("Segoe UI Variable Display");
         private static readonly FontFamily BodyFont = new FontFamily("Microsoft YaHei UI");
 
@@ -26,57 +27,41 @@ namespace LaptopPowerOverlay
         private readonly PowerMonitor monitor;
         private readonly uint showMessage;
         private readonly DispatcherTimer saveTimer;
+        private readonly bool openCustomizeOnLoad;
 
-        private TextBlock valueText = null!;
-        private TextBlock unitText = null!;
-        private TextBlock statusText = null!;
-        private TextBlock sourceText = null!;
-        private TextBlock hotKeyText = null!;
-        private TextBlock cpuValue = null!;
-        private TextBlock cpuTemperatureValue = null!;
-        private TextBlock cpuLoadValue = null!;
-        private TextBlock activeGpuValue = null!;
-        private TextBlock serviceStatusText = null!;
-        private TextBlock batteryLabel = null!;
-        private TextBlock batteryValue = null!;
-        private TextBlock noteText = null!;
-        private StackPanel gpuListPanel = null!;
-        private StackPanel fanListPanel = null!;
-        private Border statusBadge = null!;
-        private Border expandedPanel = null!;
-        private Ellipse statusDot = null!;
-        private RotateTransform chevronTransform = null!;
-        private MenuItem detailsMenuItem = null!;
+        private WrapPanel metricsPanel = null!;
         private MenuItem topmostMenuItem = null!;
-
         private Forms.NotifyIcon? trayIcon;
         private Forms.ToolStripMenuItem? trayShowItem;
         private Forms.ToolStripMenuItem? trayTopmostItem;
         private HwndSource? windowSource;
         private IntPtr windowHandle;
+        private List<string> selectedMetricIds;
+        private PowerSnapshot? lastSnapshot;
         private int registeredHotKeyId;
-        private string hotKeyDisplay = "ALT + R";
+        private string hotKeyDisplay = "ALT + F12";
         private bool allowClose;
-        private bool isExpanded;
         private bool isTopmost;
 
         public OverlayWindow(
             OverlaySettings settings,
             SettingsStore settingsStore,
             PowerMonitor monitor,
-            uint showMessage)
+            uint showMessage,
+            bool openCustomizeOnLoad)
         {
             this.settings = settings;
             this.settingsStore = settingsStore;
             this.monitor = monitor;
             this.showMessage = showMessage;
-            isExpanded = settings.IsExpanded;
+            this.openCustomizeOnLoad = openCustomizeOnLoad;
+            selectedMetricIds = MetricCatalog.Normalize(settings.MetricIds);
+            settings.MetricIds = new List<string>(selectedMetricIds);
             isTopmost = settings.Topmost;
 
-            Title = "整机功率浮窗";
-            Width = 384;
-            SizeToContent = SizeToContent.Height;
+            Title = "电脑状态";
             WindowStyle = WindowStyle.None;
+            SizeToContent = SizeToContent.Height;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
@@ -86,7 +71,7 @@ namespace LaptopPowerOverlay
             WindowStartupLocation = WindowStartupLocation.Manual;
 
             Content = BuildContent();
-            ApplyExpansionState();
+            UpdateWindowWidth();
 
             saveTimer = new DispatcherTimer
             {
@@ -107,348 +92,43 @@ namespace LaptopPowerOverlay
 
         private Border BuildContent()
         {
-            Border card = new Border
+            metricsPanel = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+
+            return new Border
             {
                 Margin = new Thickness(10),
-                Padding = new Thickness(18, 15, 15, 16),
-                CornerRadius = new CornerRadius(18),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(218, 7, 7, 7)),
-                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(58, 255, 255, 255)),
+                Padding = new Thickness(10),
+                CornerRadius = new CornerRadius(3),
+                Background = new SolidColorBrush(Color.FromArgb(214, 6, 6, 6)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(52, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
                 Effect = new DropShadowEffect
                 {
-                    BlurRadius = 24,
-                    ShadowDepth = 5,
+                    BlurRadius = 16,
+                    ShadowDepth = 3,
                     Direction = 270,
-                    Opacity = 0.46,
+                    Opacity = 0.42,
                     Color = Colors.Black
                 },
-                ContextMenu = BuildWindowContextMenu()
-            };
-
-            StackPanel body = new StackPanel();
-            card.Child = body;
-
-            body.Children.Add(BuildHeader());
-            body.Children.Add(BuildPrimaryReading());
-            body.Children.Add(BuildSourceLine());
-            body.Children.Add(BuildExpandedPanel());
-            return card;
-        }
-
-        private Grid BuildHeader()
-        {
-            Grid header = new Grid();
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(31) });
-
-            Border iconTile = new Border
-            {
-                Width = 29,
-                Height = 29,
-                CornerRadius = new CornerRadius(9),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Background = new LinearGradientBrush(
-                    System.Windows.Media.Color.FromRgb(58, 58, 58),
-                    System.Windows.Media.Color.FromRgb(18, 18, 18),
-                    42),
-                Child = new Path
-                {
-                    Data = Geometry.Parse("M 9,1 L 3,10 L 8,10 L 7,19 L 15,8 L 10,8 Z"),
-                    Fill = Brushes.White,
-                    Stretch = Stretch.Uniform,
-                    Width = 14,
-                    Height = 15,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
-            };
-            Grid.SetColumn(iconTile, 0);
-            header.Children.Add(iconTile);
-
-            TextBlock title = Text(
-                "电脑状态",
-                13.5,
-                FontWeights.SemiBold,
-                ColorFromHex("#F7F9FD"));
-            title.VerticalAlignment = VerticalAlignment.Center;
-            title.Margin = new Thickness(4, 0, 0, 0);
-            Grid.SetColumn(title, 1);
-            header.Children.Add(title);
-
-            statusBadge = new Border
-            {
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(8, 4, 8, 4),
-                Background = new SolidColorBrush(ColorFromHex("#16FFFFFF")),
-                BorderBrush = new SolidColorBrush(ColorFromHex("#26FFFFFF")),
-                BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = BuildStatusContent()
-            };
-            Grid.SetColumn(statusBadge, 2);
-            header.Children.Add(statusBadge);
-
-            Border expandButton = new Border
-            {
-                Width = 27,
-                Height = 27,
-                CornerRadius = new CornerRadius(8),
-                Background = Brushes.Transparent,
-                Cursor = Cursors.Hand,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Tag = "interactive",
-                ToolTip = "展开或收起详情",
-                Child = new Path
-                {
-                    Data = Geometry.Parse("M 2,4 L 7,9 L 12,4"),
-                    Stroke = new SolidColorBrush(ColorFromHex("#C8C8C8")),
-                    StrokeThickness = 1.8,
-                    StrokeStartLineCap = PenLineCap.Round,
-                    StrokeEndLineCap = PenLineCap.Round,
-                    StrokeLineJoin = PenLineJoin.Round,
-                    Width = 14,
-                    Height = 10,
-                    Stretch = Stretch.Uniform,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    RenderTransform = chevronTransform = new RotateTransform(0)
-                }
-            };
-            expandButton.MouseLeftButtonUp += (sender, args) =>
-            {
-                args.Handled = true;
-                SetExpanded(!isExpanded);
-            };
-            Grid.SetColumn(expandButton, 3);
-            header.Children.Add(expandButton);
-
-            return header;
-        }
-
-        private StackPanel BuildStatusContent()
-        {
-            StackPanel content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal
-            };
-
-            statusDot = new Ellipse
-            {
-                Width = 6,
-                Height = 6,
-                Fill = new SolidColorBrush(ColorFromHex("#8C8C8C")),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 5, 0)
-            };
-            content.Children.Add(statusDot);
-
-            statusText = Text(
-                "正在读取",
-                10.5,
-                FontWeights.Medium,
-                ColorFromHex("#DADADA"));
-            content.Children.Add(statusText);
-            return content;
-        }
-
-        private Grid BuildPrimaryReading()
-        {
-            Grid reading = new Grid
-            {
-                Margin = new Thickness(0, 10, 0, 0)
-            };
-            reading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            reading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            reading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            reading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            valueText = Text("--", 38, FontWeights.SemiBold, Colors.White);
-            valueText.FontFamily = DisplayFont;
-            valueText.LineHeight = 41;
-            valueText.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-            Grid.SetColumn(valueText, 0);
-            reading.Children.Add(valueText);
-
-            unitText = Text(
-                "W",
-                14,
-                FontWeights.SemiBold,
-                ColorFromHex("#A8A8A8"));
-            unitText.VerticalAlignment = VerticalAlignment.Bottom;
-            unitText.Margin = new Thickness(5, 0, 0, 7);
-            Grid.SetColumn(unitText, 1);
-            reading.Children.Add(unitText);
-
-            Border hotKeyBadge = new Border
-            {
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(8, 5, 8, 5),
-                Background = new SolidColorBrush(ColorFromHex("#14FFFFFF")),
-                BorderBrush = new SolidColorBrush(ColorFromHex("#26FFFFFF")),
-                BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 6),
-                Child = hotKeyText = Text(
-                    hotKeyDisplay,
-                    9.5,
-                    FontWeights.SemiBold,
-                    ColorFromHex("#D4D4D4"))
-            };
-            Grid.SetColumn(hotKeyBadge, 3);
-            reading.Children.Add(hotKeyBadge);
-            return reading;
-        }
-
-        private TextBlock BuildSourceLine()
-        {
-            sourceText = Text(
-                "等待第一组传感器数据",
-                10.5,
-                FontWeights.Normal,
-                ColorFromHex("#9A9A9A"));
-            sourceText.Margin = new Thickness(0, 2, 0, 0);
-            sourceText.TextTrimming = TextTrimming.CharacterEllipsis;
-            return sourceText;
-        }
-
-        private Border BuildExpandedPanel()
-        {
-            expandedPanel = new Border
-            {
-                Margin = new Thickness(0, 14, 0, 0),
-                Padding = new Thickness(0, 13, 0, 0),
-                BorderBrush = new SolidColorBrush(ColorFromHex("#26FFFFFF")),
-                BorderThickness = new Thickness(0, 1, 0, 0)
-            };
-
-            StackPanel details = new StackPanel();
-            expandedPanel.Child = details;
-
-            details.Children.Add(BuildSectionTitle("处理器"));
-            details.Children.Add(BuildDetailRow("CPU 温度", out _, out cpuTemperatureValue));
-            details.Children.Add(BuildDetailRow("CPU 占用", out _, out cpuLoadValue));
-            details.Children.Add(BuildDetailRow("CPU 封装", out _, out cpuValue));
-
-            details.Children.Add(BuildSectionDivider());
-            details.Children.Add(BuildSectionTitle("显卡"));
-            details.Children.Add(BuildDetailRow("当前工作显卡", out _, out activeGpuValue));
-            gpuListPanel = new StackPanel();
-            details.Children.Add(gpuListPanel);
-
-            details.Children.Add(BuildSectionDivider());
-            details.Children.Add(BuildSectionTitle("散热与电池"));
-            fanListPanel = new StackPanel();
-            details.Children.Add(fanListPanel);
-            details.Children.Add(BuildDetailRow("电池", out batteryLabel, out batteryValue));
-
-            serviceStatusText = Text(
-                "完整传感器服务 · 正在连接",
-                9.5,
-                FontWeights.Normal,
-                ColorFromHex("#7E7E7E"));
-            serviceStatusText.Margin = new Thickness(0, 9, 0, 0);
-            details.Children.Add(serviceStatusText);
-
-            noteText = Text(
-                "离电时读取电池输出功率；插电时汇总可读取的核心部件。",
-                10,
-                FontWeights.Normal,
-                ColorFromHex("#929292"));
-            noteText.TextWrapping = TextWrapping.Wrap;
-            noteText.LineHeight = 16;
-            noteText.Margin = new Thickness(1, 8, 1, 0);
-            details.Children.Add(noteText);
-            return expandedPanel;
-        }
-
-        private static TextBlock BuildSectionTitle(string title)
-        {
-            TextBlock block = Text(
-                title,
-                9.5,
-                FontWeights.SemiBold,
-                ColorFromHex("#777777"));
-            block.Margin = new Thickness(0, 0, 0, 3);
-            return block;
-        }
-
-        private static Border BuildSectionDivider()
-        {
-            return new Border
-            {
-                Height = 1,
-                Margin = new Thickness(0, 10, 0, 9),
-                Background = new SolidColorBrush(ColorFromHex("#1FFFFFFF"))
+                ContextMenu = BuildContextMenu(),
+                Child = metricsPanel
             };
         }
 
-        private Grid BuildDetailRow(
-            string label,
-            out TextBlock labelBlock,
-            out TextBlock valueBlock)
-        {
-            Grid row = new Grid
-            {
-                Margin = new Thickness(0, 4, 0, 4)
-            };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            labelBlock = Text(label, 10.5, FontWeights.Normal, ColorFromHex("#8F8F8F"));
-            Grid.SetColumn(labelBlock, 0);
-            row.Children.Add(labelBlock);
-
-            valueBlock = Text("--", 10.5, FontWeights.Medium, ColorFromHex("#F0F0F0"));
-            valueBlock.HorizontalAlignment = HorizontalAlignment.Right;
-            valueBlock.TextAlignment = TextAlignment.Right;
-            valueBlock.TextWrapping = TextWrapping.Wrap;
-            Grid.SetColumn(valueBlock, 1);
-            row.Children.Add(valueBlock);
-            return row;
-        }
-
-        private static Grid BuildDynamicDetailRow(string label, string value)
-        {
-            Grid row = new Grid
-            {
-                Margin = new Thickness(0, 4, 0, 4)
-            };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            TextBlock labelBlock = Text(
-                label,
-                10.5,
-                FontWeights.Normal,
-                ColorFromHex("#8F8F8F"));
-            labelBlock.TextTrimming = TextTrimming.CharacterEllipsis;
-            Grid.SetColumn(labelBlock, 0);
-            row.Children.Add(labelBlock);
-
-            TextBlock valueBlock = Text(
-                value,
-                10.5,
-                FontWeights.Medium,
-                ColorFromHex("#F0F0F0"));
-            valueBlock.HorizontalAlignment = HorizontalAlignment.Right;
-            valueBlock.TextAlignment = TextAlignment.Right;
-            valueBlock.TextWrapping = TextWrapping.Wrap;
-            Grid.SetColumn(valueBlock, 1);
-            row.Children.Add(valueBlock);
-            return row;
-        }
-
-        private ContextMenu BuildWindowContextMenu()
+        private ContextMenu BuildContextMenu()
         {
             ContextMenu menu = CreateDarkContextMenu();
 
-            detailsMenuItem = new MenuItem { Header = isExpanded ? "收起详情" : "展开详情" };
-            detailsMenuItem.Click += (sender, args) => SetExpanded(!isExpanded);
-            menu.Items.Add(detailsMenuItem);
+            MenuItem customizeItem = new MenuItem
+            {
+                Header = "自定义显示..."
+            };
+            customizeItem.Click += (sender, args) => OpenCustomizeWindow();
+            menu.Items.Add(customizeItem);
 
             topmostMenuItem = new MenuItem
             {
@@ -460,7 +140,10 @@ namespace LaptopPowerOverlay
             menu.Items.Add(topmostMenuItem);
 
             menu.Items.Add(new Separator());
-            MenuItem exitItem = new MenuItem { Header = "退出" };
+            MenuItem exitItem = new MenuItem
+            {
+                Header = "退出"
+            };
             exitItem.Click += (sender, args) => ExitApplication();
             menu.Items.Add(exitItem);
             return menu;
@@ -470,17 +153,18 @@ namespace LaptopPowerOverlay
         {
             ContextMenu menu = new ContextMenu
             {
-                Background = new SolidColorBrush(ColorFromHex("#181818")),
-                Foreground = new SolidColorBrush(ColorFromHex("#F2F2F2")),
-                BorderBrush = new SolidColorBrush(ColorFromHex("#3C3C3C")),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#181818")),
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F2F2F2")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#414141")),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(4)
+                Padding = new Thickness(4),
+                FontFamily = BodyFont
             };
 
             Style itemStyle = new Style(typeof(MenuItem));
             itemStyle.Setters.Add(new Setter(ForegroundProperty, menu.Foreground));
             itemStyle.Setters.Add(new Setter(BackgroundProperty, Brushes.Transparent));
-            itemStyle.Setters.Add(new Setter(PaddingProperty, new Thickness(9, 5, 12, 5)));
+            itemStyle.Setters.Add(new Setter(PaddingProperty, new Thickness(10, 6, 18, 6)));
             menu.Resources.Add(typeof(MenuItem), itemStyle);
             return menu;
         }
@@ -498,54 +182,22 @@ namespace LaptopPowerOverlay
         {
             PositionWindow();
             monitor.Start();
-        }
-
-        private void PositionWindow()
-        {
-            if (settings.Left.HasValue && settings.Top.HasValue)
+            if (openCustomizeOnLoad)
             {
-                Left = settings.Left.Value;
-                Top = settings.Top.Value;
-                if (!IsFullyInsideVirtualScreen())
-                {
-                    MoveToDefaultPosition();
-                }
+                Dispatcher.BeginInvoke(new Action(OpenCustomizeWindow));
             }
-            else
-            {
-                MoveToDefaultPosition();
-            }
-        }
-
-        private void MoveToDefaultPosition()
-        {
-            Rect workArea = SystemParameters.WorkArea;
-            Left = workArea.Right - Width - 16;
-            Top = workArea.Top + 18;
-        }
-
-        private bool IsFullyInsideVirtualScreen()
-        {
-            double virtualLeft = SystemParameters.VirtualScreenLeft;
-            double virtualTop = SystemParameters.VirtualScreenTop;
-            double virtualRight = virtualLeft + SystemParameters.VirtualScreenWidth;
-            double virtualBottom = virtualTop + SystemParameters.VirtualScreenHeight;
-            return Left + 24 >= virtualLeft
-                && Top + 24 >= virtualTop
-                && Left + Width - 24 <= virtualRight
-                && Top + 40 <= virtualBottom;
         }
 
         private void RegisterGlobalHotKey()
         {
             if (NativeMethods.RegisterHotKey(
                 windowHandle,
-                NativeMethods.AltRHotKeyId,
+                NativeMethods.AltF12HotKeyId,
                 NativeMethods.ModAlt | NativeMethods.ModNoRepeat,
-                NativeMethods.VirtualKeyR))
+                NativeMethods.VirtualKeyF12))
             {
-                registeredHotKeyId = NativeMethods.AltRHotKeyId;
-                hotKeyDisplay = "ALT + R";
+                registeredHotKeyId = NativeMethods.AltF12HotKeyId;
+                hotKeyDisplay = "ALT + F12";
                 return;
             }
 
@@ -553,11 +205,11 @@ namespace LaptopPowerOverlay
                 windowHandle,
                 NativeMethods.FallbackHotKeyId,
                 NativeMethods.ModControl | NativeMethods.ModAlt | NativeMethods.ModNoRepeat,
-                NativeMethods.VirtualKeyR))
+                NativeMethods.VirtualKeyF12))
             {
                 registeredHotKeyId = NativeMethods.FallbackHotKeyId;
-                hotKeyDisplay = "CTRL + ALT + R";
-                ShowHotKeyFallbackNotice("Alt+R 已被其他程序占用，已改用 Ctrl+Alt+R。");
+                hotKeyDisplay = "CTRL + ALT + F12";
+                ShowHotKeyFallbackNotice("Alt+F12 已被其他程序占用，已改用 Ctrl+Alt+F12。");
                 return;
             }
 
@@ -565,11 +217,11 @@ namespace LaptopPowerOverlay
                 windowHandle,
                 NativeMethods.FallbackHotKeyId,
                 NativeMethods.ModAlt | NativeMethods.ModShift | NativeMethods.ModNoRepeat,
-                NativeMethods.VirtualKeyR))
+                NativeMethods.VirtualKeyF12))
             {
                 registeredHotKeyId = NativeMethods.FallbackHotKeyId;
-                hotKeyDisplay = "ALT + SHIFT + R";
-                ShowHotKeyFallbackNotice("Alt+R 已被其他程序占用，已改用 Alt+Shift+R。");
+                hotKeyDisplay = "ALT + SHIFT + F12";
+                ShowHotKeyFallbackNotice("Alt+F12 已被其他程序占用，已改用 Alt+Shift+F12。");
                 return;
             }
 
@@ -580,7 +232,11 @@ namespace LaptopPowerOverlay
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                hotKeyText.Text = hotKeyDisplay;
+                if (trayShowItem != null)
+                {
+                    trayShowItem.ShortcutKeyDisplayString = hotKeyDisplay;
+                }
+
                 if (trayIcon != null)
                 {
                     trayIcon.BalloonTipTitle = "快捷键冲突";
@@ -643,6 +299,11 @@ namespace LaptopPowerOverlay
             try
             {
                 Forms.ContextMenuStrip menu = new Forms.ContextMenuStrip();
+
+                Forms.ToolStripMenuItem customizeItem = new Forms.ToolStripMenuItem("自定义显示...");
+                customizeItem.Click += (sender, args) => OpenCustomizeWindow();
+                menu.Items.Add(customizeItem);
+
                 trayShowItem = new Forms.ToolStripMenuItem("显示 / 隐藏");
                 trayShowItem.ShortcutKeyDisplayString = hotKeyDisplay;
                 trayShowItem.Click += (sender, args) => ToggleOverlay();
@@ -661,7 +322,7 @@ namespace LaptopPowerOverlay
                 trayIcon = new Forms.NotifyIcon
                 {
                     Icon = CreateTrayIconImage(),
-                    Text = "整机功率浮窗",
+                    Text = "电脑状态",
                     ContextMenuStrip = menu,
                     Visible = true
                 };
@@ -698,8 +359,7 @@ namespace LaptopPowerOverlay
                     new Drawing.PointF(24, 13),
                     new Drawing.PointF(17, 13)
                 };
-                using (Drawing.SolidBrush accent = new Drawing.SolidBrush(
-                    Drawing.Color.White))
+                using (Drawing.SolidBrush accent = new Drawing.SolidBrush(Drawing.Color.White))
                 {
                     graphics.FillPolygon(accent, bolt);
                 }
@@ -719,316 +379,145 @@ namespace LaptopPowerOverlay
             }
         }
 
-        private void HandleSnapshotUpdated(PowerSnapshot snapshot)
+        private void OpenCustomizeWindow()
         {
-            Dispatcher.BeginInvoke(new Action(() => ApplySnapshot(snapshot)));
+            CustomizeWindow dialog = new CustomizeWindow(
+                selectedMetricIds,
+                ApplyMetricSelection);
+            dialog.Owner = this;
+            dialog.ShowDialog();
         }
 
-        private void ApplySnapshot(PowerSnapshot snapshot)
+        private void ApplyMetricSelection(List<string> metricIds)
         {
-            if (snapshot.TotalWatts.HasValue)
-            {
-                valueText.Text = snapshot.TotalWatts.Value.ToString("0.0", CultureInfo.CurrentCulture);
-            }
-            else
-            {
-                valueText.Text = "--";
-            }
-
-            statusText.Text = snapshot.StatusText;
-            SetStatusAppearance(snapshot.PrimaryKind);
-
-            string powerContext;
-            if (snapshot.BatteryPercent.HasValue)
-            {
-                powerContext = snapshot.IsOnBattery
-                    ? string.Format(
-                        CultureInfo.CurrentCulture,
-                        "电量 {0:0}%",
-                        snapshot.BatteryPercent.Value)
-                    : string.Format(
-                        CultureInfo.CurrentCulture,
-                        "已接通电源 · {0:0}%",
-                        snapshot.BatteryPercent.Value);
-            }
-            else
-            {
-                powerContext = snapshot.IsOnBattery ? "使用电池" : "已接通电源";
-            }
-
-            sourceText.Text = snapshot.IsOnBattery && snapshot.EstimatedBatteryRuntime.HasValue
-                ? "预计还可使用 " + FormatRemainingTime(snapshot.EstimatedBatteryRuntime.Value)
-                    + " · " + powerContext
-                : snapshot.SourceText + " · " + powerContext;
-
-            ApplyHardwareSensors(snapshot);
-
-            if (snapshot.BatteryDischargeWatts.HasValue)
-            {
-                string discharge = string.Format(
-                    CultureInfo.CurrentCulture,
-                    "{0:0.0} W",
-                    snapshot.BatteryDischargeWatts.Value);
-                batteryValue.Text = snapshot.EstimatedBatteryRuntime.HasValue
-                    ? discharge + " · 约 "
-                        + FormatRemainingTime(snapshot.EstimatedBatteryRuntime.Value)
-                    : discharge + " · 放电中";
-            }
-            else if (snapshot.HasBattery)
-            {
-                batteryValue.Text = snapshot.BatteryPercent.HasValue
-                    ? string.Format(
-                        CultureInfo.CurrentCulture,
-                        "电量 {0:0}%",
-                        snapshot.BatteryPercent.Value)
-                    : "已检测到电池";
-            }
-            else
-            {
-                batteryValue.Text = "未检测到电池";
-            }
-
-            noteText.Text = string.IsNullOrWhiteSpace(snapshot.Note)
-                ? "离电时读取电池输出功率；插电时汇总可读取的核心部件。"
-                : snapshot.Note;
-
-            if (trayIcon != null)
-            {
-                string total = snapshot.TotalWatts.HasValue
-                    ? snapshot.TotalWatts.Value.ToString("0.0", CultureInfo.CurrentCulture) + " W"
-                    : "-- W";
-                string trayText = snapshot.IsOnBattery && snapshot.EstimatedBatteryRuntime.HasValue
-                    ? "整机功率 " + total + " · 预计 "
-                        + FormatRemainingTime(snapshot.EstimatedBatteryRuntime.Value)
-                    : "整机功率 " + total + " · " + snapshot.StatusText;
-                trayIcon.Text = trayText.Length <= 63 ? trayText : trayText.Substring(0, 63);
-            }
-        }
-
-        private void ApplyHardwareSensors(PowerSnapshot snapshot)
-        {
-            HardwareSensorSnapshot? hardware = snapshot.HardwareSensors;
-            cpuValue.Text = FormatWatts(snapshot.CpuWatts);
-            cpuValue.ToolTip = snapshot.CpuName;
-            gpuListPanel.Children.Clear();
-            fanListPanel.Children.Clear();
-
-            if (hardware == null)
-            {
-                cpuTemperatureValue.Text = "传感器未连接";
-                cpuLoadValue.Text = "传感器未连接";
-                activeGpuValue.Text = "传感器未连接";
-                serviceStatusText.Text = "完整传感器 · 后台服务未连接";
-
-                string fallbackGpuLabel = snapshot.GpuIsDiscrete ? "独立显卡" : "核显";
-                string fallbackGpuValue = snapshot.GpuWatts.HasValue
-                    ? FormatWatts(snapshot.GpuWatts) + " · 温度需服务"
-                    : "温度需服务";
-                gpuListPanel.Children.Add(BuildDynamicDetailRow(
-                    fallbackGpuLabel,
-                    fallbackGpuValue));
-                fanListPanel.Children.Add(BuildDynamicDetailRow(
-                    "风扇",
-                    "传感器未连接"));
-                return;
-            }
-
-            cpuTemperatureValue.Text = FormatTemperature(hardware.CpuTemperatureC);
-            cpuLoadValue.Text = FormatPercentage(hardware.CpuLoadPercent);
-            serviceStatusText.Text = "完整传感器 · 后台服务已连接";
-
-            GpuSensorReading? activeGpu = FindActiveGpu(hardware);
-            if (activeGpu != null)
-            {
-                string activeKind = activeGpu.IsDiscrete ? "独立显卡" : "核显";
-                activeGpuValue.Text = hardware.ActiveGpuSummary == "核显 + 独显"
-                    ? "核显 + 独立显卡"
-                    : activeKind + " · " + activeGpu.Name;
-                activeGpuValue.ToolTip = activeGpu.Name;
-            }
-            else
-            {
-                activeGpuValue.Text = hardware.ActiveGpuSummary;
-            }
-
-            if (hardware.Gpus.Count == 0)
-            {
-                gpuListPanel.Children.Add(BuildDynamicDetailRow(
-                    "显卡",
-                    "未检测到"));
-            }
-            else
-            {
-                foreach (GpuSensorReading gpu in hardware.Gpus)
-                {
-                    string label = gpu.IsDiscrete ? "独立显卡" : "核显";
-                    string detail = FormatGpuDetail(gpu);
-                    Grid row = BuildDynamicDetailRow(label, detail);
-                    row.ToolTip = gpu.Name;
-                    gpuListPanel.Children.Add(row);
-                }
-            }
-
-            if (hardware.Fans.Count == 0)
-            {
-                fanListPanel.Children.Add(BuildDynamicDetailRow(
-                    "风扇",
-                    "此机型未提供"));
-            }
-            else
-            {
-                foreach (FanSensorReading fan in hardware.Fans.Take(4))
-                {
-                    fanListPanel.Children.Add(BuildDynamicDetailRow(
-                        fan.Name,
-                        fan.Rpm.ToString("0", CultureInfo.CurrentCulture) + " RPM"));
-                }
-            }
-        }
-
-        private static GpuSensorReading? FindActiveGpu(HardwareSensorSnapshot hardware)
-        {
-            if (hardware.ActiveGpuSummary == "核显 + 独显")
-            {
-                return null;
-            }
-
-            bool preferDiscrete = hardware.ActiveGpuSummary == "独立显卡";
-            return hardware.Gpus
-                .Where(gpu => gpu.IsDiscrete == preferDiscrete)
-                .OrderByDescending(gpu => gpu.LoadPercent ?? 0)
-                .FirstOrDefault()
-                ?? hardware.Gpus
-                    .OrderByDescending(gpu => gpu.LoadPercent ?? 0)
-                    .FirstOrDefault();
-        }
-
-        private static string FormatGpuDetail(GpuSensorReading gpu)
-        {
-            System.Collections.Generic.List<string> values =
-                new System.Collections.Generic.List<string>();
-            if (gpu.LoadPercent.HasValue)
-            {
-                values.Add(gpu.LoadPercent.Value.ToString("0", CultureInfo.CurrentCulture) + "%");
-            }
-
-            if (gpu.TemperatureC.HasValue)
-            {
-                values.Add(
-                    gpu.TemperatureC.Value.ToString("0.0", CultureInfo.CurrentCulture) + "°C");
-            }
-
-            if (gpu.PowerWatts.HasValue)
-            {
-                values.Add(
-                    gpu.PowerWatts.Value.ToString("0.0", CultureInfo.CurrentCulture) + " W");
-            }
-
-            return values.Count > 0 ? string.Join(" · ", values) : "未读取到";
-        }
-
-        private void SetStatusAppearance(PrimaryPowerKind kind)
-        {
-            Color background;
-            Color foreground;
-            Color dot;
-            Color border;
-
-            if (kind == PrimaryPowerKind.BatteryRealtime)
-            {
-                background = ColorFromHex("#F0F0F0");
-                foreground = ColorFromHex("#101010");
-                dot = ColorFromHex("#101010");
-                border = ColorFromHex("#F0F0F0");
-            }
-            else if (kind == PrimaryPowerKind.ComponentEstimate)
-            {
-                background = ColorFromHex("#16FFFFFF");
-                foreground = ColorFromHex("#F2F2F2");
-                dot = ColorFromHex("#DADADA");
-                border = ColorFromHex("#38FFFFFF");
-            }
-            else
-            {
-                background = ColorFromHex("#0FFFFFFF");
-                foreground = ColorFromHex("#A8A8A8");
-                dot = ColorFromHex("#7A7A7A");
-                border = ColorFromHex("#22FFFFFF");
-            }
-
-            statusBadge.Background = new SolidColorBrush(background);
-            statusBadge.BorderBrush = new SolidColorBrush(border);
-            statusText.Foreground = new SolidColorBrush(foreground);
-            statusDot.Fill = new SolidColorBrush(dot);
-        }
-
-        private static string FormatWatts(double? watts)
-        {
-            return watts.HasValue
-                ? watts.Value.ToString("0.0", CultureInfo.CurrentCulture) + " W"
-                : "未读取到";
-        }
-
-        private static string FormatTemperature(double? celsius)
-        {
-            return celsius.HasValue
-                ? celsius.Value.ToString("0.0", CultureInfo.CurrentCulture) + " °C"
-                : "未读取到";
-        }
-
-        private static string FormatPercentage(double? percentage)
-        {
-            return percentage.HasValue
-                ? percentage.Value.ToString("0", CultureInfo.CurrentCulture) + "%"
-                : "未读取到";
-        }
-
-        private static string FormatRemainingTime(TimeSpan remaining)
-        {
-            int totalMinutes = (int)Math.Round(remaining.TotalMinutes);
-            if (totalMinutes < 1)
-            {
-                return "不足 1 分钟";
-            }
-
-            if (totalMinutes < 60)
-            {
-                return totalMinutes.ToString(CultureInfo.CurrentCulture) + " 分钟";
-            }
-
-            int hours = totalMinutes / 60;
-            int minutes = totalMinutes % 60;
-            return minutes == 0
-                ? hours.ToString(CultureInfo.CurrentCulture) + " 小时"
-                : string.Format(
-                    CultureInfo.CurrentCulture,
-                    "{0} 小时 {1} 分",
-                    hours,
-                    minutes);
-        }
-
-        private void SetExpanded(bool expanded)
-        {
-            if (isExpanded == expanded)
-            {
-                return;
-            }
-
-            isExpanded = expanded;
-            ApplyExpansionState();
+            selectedMetricIds = MetricCatalog.Normalize(metricIds);
+            settings.MetricIds = new List<string>(selectedMetricIds);
+            UpdateWindowWidth();
+            KeepWindowInsideScreen();
+            RenderSnapshot(lastSnapshot);
             ScheduleSave();
         }
 
-        private void ApplyExpansionState()
+        private void UpdateWindowWidth()
         {
-            if (expandedPanel == null || chevronTransform == null || detailsMenuItem == null)
+            int columns = Math.Max(1, Math.Min(MaximumColumns, selectedMetricIds.Count));
+            Width = HorizontalChrome + columns * TileWidth;
+        }
+
+        private void HandleSnapshotUpdated(PowerSnapshot snapshot)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                lastSnapshot = snapshot;
+                RenderSnapshot(snapshot);
+            }));
+        }
+
+        private void RenderSnapshot(PowerSnapshot? snapshot)
+        {
+            metricsPanel.Children.Clear();
+            if (snapshot == null)
+            {
+                metricsPanel.Children.Add(BuildMetricTile(
+                    new MetricDisplay("状态", "正在读取", "等待第一组传感器数据"),
+                    0));
+                return;
+            }
+
+            int tileIndex = 0;
+            foreach (string metricId in selectedMetricIds)
+            {
+                MetricDisplay display = MetricCatalog.Resolve(metricId, snapshot);
+                metricsPanel.Children.Add(BuildMetricTile(display, tileIndex));
+                tileIndex++;
+            }
+
+            UpdateTrayText(snapshot);
+        }
+
+        private static Border BuildMetricTile(MetricDisplay display, int index)
+        {
+            StackPanel content = new StackPanel();
+            content.Children.Add(new TextBlock
+            {
+                Text = display.Label,
+                FontFamily = BodyFont,
+                FontSize = 9.5,
+                FontWeight = FontWeights.Medium,
+                Foreground = Brush("#8B8B8B"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            TextBlock value = new TextBlock
+            {
+                Text = display.Value,
+                FontFamily = DisplayFont,
+                FontSize = display.Value.Length > 11
+                    ? 12.5
+                    : display.Value.Length > 8 ? 14 : 17,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brush("#F5F5F5"),
+                Margin = new Thickness(0, 4, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                ToolTip = display.ToolTip
+            };
+            content.Children.Add(value);
+
+            Border tile = new Border
+            {
+                Width = TileWidth,
+                Padding = new Thickness(11, 9, 10, 9),
+                BorderBrush = Brush("#1FFFFFFF"),
+                BorderThickness = new Thickness(0, 0, 1, 0),
+                Child = content,
+                ToolTip = display.ToolTip
+            };
+            return tile;
+        }
+
+        private void UpdateTrayText(PowerSnapshot snapshot)
+        {
+            if (trayIcon == null)
             {
                 return;
             }
 
-            expandedPanel.Visibility = isExpanded ? Visibility.Visible : Visibility.Collapsed;
-            chevronTransform.Angle = isExpanded ? 180 : 0;
-            detailsMenuItem.Header = isExpanded ? "收起详情" : "展开详情";
+            string total = snapshot.TotalWatts.HasValue
+                ? snapshot.TotalWatts.Value.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture)
+                    + " W"
+                : "-- W";
+            string text = "电脑状态 " + total + " · " + hotKeyDisplay;
+            trayIcon.Text = text.Length <= 63 ? text : text.Substring(0, 63);
+        }
+
+        private void PositionWindow()
+        {
+            if (settings.Left.HasValue && settings.Top.HasValue)
+            {
+                Left = settings.Left.Value;
+                Top = settings.Top.Value;
+                KeepWindowInsideScreen();
+                return;
+            }
+
+            Rect workArea = SystemParameters.WorkArea;
+            Left = workArea.Right - Width - 16;
+            Top = workArea.Top + 18;
+        }
+
+        private void KeepWindowInsideScreen()
+        {
+            if (!IsLoaded && double.IsNaN(Left))
+            {
+                return;
+            }
+
+            double virtualLeft = SystemParameters.VirtualScreenLeft;
+            double virtualTop = SystemParameters.VirtualScreenTop;
+            double virtualRight = virtualLeft + SystemParameters.VirtualScreenWidth;
+            double virtualBottom = virtualTop + SystemParameters.VirtualScreenHeight;
+            Left = Math.Max(virtualLeft + 4, Math.Min(Left, virtualRight - Width - 4));
+            Top = Math.Max(virtualTop + 4, Math.Min(Top, virtualBottom - 90));
         }
 
         private void SetTopmost(bool topmost)
@@ -1051,42 +540,20 @@ namespace LaptopPowerOverlay
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs args)
         {
             base.OnMouseLeftButtonDown(args);
-            DependencyObject? source = args.OriginalSource as DependencyObject;
-            if (source != null && IsInteractive(source))
+            if (args.ButtonState != MouseButtonState.Pressed)
             {
                 return;
             }
 
-            if (args.ButtonState == MouseButtonState.Pressed)
+            try
             {
-                try
-                {
-                    DragMove();
-                    ScheduleSave();
-                }
-                catch (InvalidOperationException)
-                {
-                    // The mouse button may have been released before DragMove began.
-                }
+                DragMove();
+                ScheduleSave();
             }
-        }
-
-        private static bool IsInteractive(DependencyObject source)
-        {
-            DependencyObject? current = source;
-            while (current != null)
+            catch (InvalidOperationException)
             {
-                FrameworkElement? element = current as FrameworkElement;
-                if (element != null
-                    && string.Equals(element.Tag as string, "interactive", StringComparison.Ordinal))
-                {
-                    return true;
-                }
-
-                current = VisualTreeHelper.GetParent(current);
+                // The button may have been released before the drag started.
             }
-
-            return false;
         }
 
         private void HandleLocationChanged(object? sender, EventArgs args)
@@ -1109,8 +576,9 @@ namespace LaptopPowerOverlay
         {
             settings.Left = Left;
             settings.Top = Top;
-            settings.IsExpanded = isExpanded;
+            settings.IsExpanded = false;
             settings.Topmost = isTopmost;
+            settings.MetricIds = new List<string>(selectedMetricIds);
             settingsStore.Save(settings);
         }
 
@@ -1150,25 +618,12 @@ namespace LaptopPowerOverlay
             System.Windows.Application.Current.Shutdown();
         }
 
-        private static TextBlock Text(
-            string text,
-            double fontSize,
-            FontWeight weight,
-            Color color)
+        private static SolidColorBrush Brush(string hex)
         {
-            return new TextBlock
-            {
-                Text = text,
-                FontFamily = BodyFont,
-                FontSize = fontSize,
-                FontWeight = weight,
-                Foreground = new SolidColorBrush(color)
-            };
-        }
-
-        private static Color ColorFromHex(string hex)
-        {
-            return (Color)ColorConverter.ConvertFromString(hex);
+            SolidColorBrush brush = new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString(hex));
+            brush.Freeze();
+            return brush;
         }
     }
 }
