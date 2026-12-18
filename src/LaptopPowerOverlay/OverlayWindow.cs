@@ -17,7 +17,7 @@ namespace LaptopPowerOverlay
     {
         private const double TileWidth = 128;
         private const double HorizontalChrome = 48;
-        private const int MaximumColumns = 5;
+        private const int MaximumColumns = 6;
 
         private static readonly FontFamily DisplayFont = new FontFamily("Segoe UI Variable Display");
         private static readonly FontFamily BodyFont = new FontFamily("Microsoft YaHei UI");
@@ -55,6 +55,13 @@ namespace LaptopPowerOverlay
             this.monitor = monitor;
             this.showMessage = showMessage;
             this.openCustomizeOnLoad = openCustomizeOnLoad;
+            if (settings.MetricMigrationVersion < 2
+                && settings.MetricIds != null
+                && settings.MetricIds.Count > 0)
+            {
+                settings.MetricIds = MetricCatalog.AddMemoryMetricForMigration(settings.MetricIds);
+            }
+            settings.MetricMigrationVersion = 2;
             selectedMetricIds = MetricCatalog.Normalize(settings.MetricIds);
             settings.MetricIds = new List<string>(selectedMetricIds);
             isTopmost = settings.Topmost;

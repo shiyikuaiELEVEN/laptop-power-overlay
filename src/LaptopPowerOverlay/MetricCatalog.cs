@@ -53,6 +53,7 @@ namespace LaptopPowerOverlay
             new MetricOption("cpuTemp", "CPU 温度", "处理器"),
             new MetricOption("cpuLoad", "CPU 占用", "处理器"),
             new MetricOption("cpuPower", "CPU 功耗", "处理器"),
+            new MetricOption("memoryLoad", "内存占用", "系统"),
             new MetricOption("activeGpu", "当前工作显卡", "显卡"),
             new MetricOption("discreteGpuTemp", "独显温度", "显卡"),
             new MetricOption("discreteGpuLoad", "独显负载", "显卡"),
@@ -70,6 +71,16 @@ namespace LaptopPowerOverlay
         private static readonly string[] DefaultIds =
         {
             "cpuTemp",
+            "memoryLoad",
+            "discreteGpuTemp",
+            "activeGpu",
+            "totalPower",
+            "batteryRuntime"
+        };
+
+        private static readonly string[] PreviousDefaultIds =
+        {
+            "cpuTemp",
             "discreteGpuTemp",
             "activeGpu",
             "totalPower",
@@ -84,9 +95,35 @@ namespace LaptopPowerOverlay
             }
         }
 
+        public static List<string> AddMemoryMetricForMigration(IEnumerable<string> metricIds)
+        {
+            List<string> migrated = metricIds.ToList();
+            if (migrated.Contains("memoryLoad", StringComparer.OrdinalIgnoreCase))
+            {
+                return migrated;
+            }
+
+            int insertIndex = 0;
+            for (int index = 0; index < migrated.Count; index++)
+            {
+                if (migrated[index].StartsWith("cpu", StringComparison.OrdinalIgnoreCase))
+                {
+                    insertIndex = index + 1;
+                }
+            }
+
+            migrated.Insert(insertIndex, "memoryLoad");
+            return migrated;
+        }
+
         public static List<string> Normalize(IEnumerable<string>? requestedIds)
         {
-            IEnumerable<string> source = requestedIds ?? DefaultIds;
+            List<string>? requestedList = requestedIds?.ToList();
+            bool isPreviousDefault = requestedList != null
+                && requestedList.SequenceEqual(
+                    PreviousDefaultIds,
+                    StringComparer.OrdinalIgnoreCase);
+            IEnumerable<string> source = requestedList != null ? requestedList : DefaultIds;
             List<string> normalized = new List<string>();
             foreach (string requestedId in source)
             {
@@ -97,6 +134,14 @@ namespace LaptopPowerOverlay
                 {
                     normalized.Add(option.Id);
                 }
+            }
+
+            if (isPreviousDefault
+                && !normalized.Contains("memoryLoad", StringComparer.OrdinalIgnoreCase))
+            {
+                int insertIndex = normalized.FindIndex(id =>
+                    string.Equals(id, "cpuTemp", StringComparison.OrdinalIgnoreCase));
+                normalized.Insert(insertIndex >= 0 ? insertIndex + 1 : 0, "memoryLoad");
             }
 
             if (normalized.Count == 0)
@@ -126,6 +171,7 @@ namespace LaptopPowerOverlay
                     {
                         "cpuTemp",
                         "cpuLoad",
+                        "memoryLoad",
                         "activeGpu",
                         "discreteGpuTemp",
                         "discreteGpuLoad",
@@ -179,6 +225,11 @@ namespace LaptopPowerOverlay
                         "CPU 功耗",
                         FormatWatts(snapshot.CpuWatts),
                         snapshot.CpuName);
+                case "memoryLoad":
+                    return Display(
+                        "内存占用",
+                        FormatPercentage(snapshot.MemoryLoadPercent),
+                        "Windows 物理内存使用百分比");
                 case "activeGpu":
                     return Display(
                         "当前工作显卡",

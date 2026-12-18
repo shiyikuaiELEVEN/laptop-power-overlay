@@ -17,6 +17,8 @@ namespace LaptopPowerOverlay
         public bool Topmost { get; set; } = true;
 
         public List<string>? MetricIds { get; set; }
+
+        public int MetricMigrationVersion { get; set; }
     }
 
     internal sealed class SettingsStore
@@ -78,6 +80,15 @@ namespace LaptopPowerOverlay
                             .Where(item => item.Length > 0)
                             .ToList();
                     }
+                    else if (key == "metricMigration"
+                        && int.TryParse(
+                            value,
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int migrationVersion))
+                    {
+                        settings.MetricMigrationVersion = migrationVersion;
+                    }
                 }
             }
             catch (Exception exception)
@@ -106,7 +117,9 @@ namespace LaptopPowerOverlay
                     "topmost=" + settings.Topmost.ToString().ToLowerInvariant(),
                     "metrics=" + string.Join(
                         ",",
-                        settings.MetricIds ?? new List<string>())
+                        settings.MetricIds ?? new List<string>()),
+                    "metricMigration=" + settings.MetricMigrationVersion.ToString(
+                        CultureInfo.InvariantCulture)
                 };
                 File.WriteAllLines(settingsPath, lines);
             }

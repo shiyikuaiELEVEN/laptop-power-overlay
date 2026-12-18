@@ -34,6 +34,8 @@ namespace LaptopPowerOverlay
 
         public double? BatteryDischargeWatts { get; set; }
 
+        public double? MemoryLoadPercent { get; set; }
+
         public TimeSpan? EstimatedBatteryRuntime { get; set; }
 
         public bool HasBattery { get; set; }

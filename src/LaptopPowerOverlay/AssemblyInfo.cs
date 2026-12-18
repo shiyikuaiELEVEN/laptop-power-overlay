@@ -5,6 +5,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyDescription("使用 Alt+F12 呼出的可自定义硬件状态浮窗")]
 [assembly: AssemblyProduct("Laptop Power Overlay")]
 [assembly: AssemblyCompany("Laptop Power Overlay")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
 [assembly: ComVisible(false)]

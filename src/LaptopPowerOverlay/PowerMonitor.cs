@@ -200,6 +200,7 @@ namespace LaptopPowerOverlay
             double? batteryDischargeWatts = isOnBattery
                 ? FirstPositive(batteryFromCounter, batteryFromSensors)
                 : null;
+            double? memoryLoadPercent = NativeMethods.GetPhysicalMemoryLoadPercentage();
 
             PowerSnapshot snapshot = new PowerSnapshot
             {
@@ -211,6 +212,7 @@ namespace LaptopPowerOverlay
                 GpuWatts = gpuWatts,
                 GpuIsDiscrete = gpuIsDiscrete,
                 BatteryDischargeWatts = batteryDischargeWatts,
+                MemoryLoadPercent = memoryLoadPercent,
                 EstimatedBatteryRuntime = estimatedBatteryRuntime,
                 HardwareSensors = hardwareSensors,
                 CpuName = FindHardwareName(HardwareType.Cpu, "处理器") ?? "处理器",

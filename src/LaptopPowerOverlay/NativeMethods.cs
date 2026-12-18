@@ -18,6 +18,20 @@ namespace LaptopPowerOverlay
         private const int DwmUseImmersiveDarkModeBefore20H1 = 19;
         private const int DwmUseImmersiveDarkMode = 20;
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MemoryStatusEx
+        {
+            public uint Length;
+            public uint MemoryLoad;
+            public ulong TotalPhysical;
+            public ulong AvailablePhysical;
+            public ulong TotalPageFile;
+            public ulong AvailablePageFile;
+            public ulong TotalVirtual;
+            public ulong AvailableVirtual;
+            public ulong AvailableExtendedVirtual;
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool RegisterHotKey(
@@ -55,6 +69,10 @@ namespace LaptopPowerOverlay
             int attribute,
             ref int attributeValue,
             int attributeSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -104,6 +122,27 @@ namespace LaptopPowerOverlay
             catch
             {
                 // Older Windows versions keep the system title bar color.
+            }
+        }
+
+        public static double? GetPhysicalMemoryLoadPercentage()
+        {
+            try
+            {
+                MemoryStatusEx status = new MemoryStatusEx
+                {
+                    Length = (uint)Marshal.SizeOf(typeof(MemoryStatusEx))
+                };
+                if (!GlobalMemoryStatusEx(ref status))
+                {
+                    return null;
+                }
+
+                return Math.Max(0, Math.Min(100, status.MemoryLoad));
+            }
+            catch
+            {
+                return null;
             }
         }
     }
